@@ -233,7 +233,7 @@ function boardView() {
   const banner = !KIOSK && data.access === "edit" && unset === (data.positions || []).length
     ? `<p class="status" style="margin:-6px 0 16px">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>` : "";
   const notConnected = !data.pco_connected && !KIOSK
-    ? `<p class="status err" style="margin:-6px 0 16px"><span class="dot"></span>Planning Center token isn't set yet, so only webhook updates arrive.</p>` : "";
+    ? `<p class="status err" style="margin:-6px 0 16px"><span class="dot"></span>Planning Center isn't connected yet (access token not set), so the board can't fill in.</p>` : "";
   return headerBar() + banner + notConnected + `<div class="layout">
     <div class="plans">${plans.map(planCard).join("") || `<div class="plan"><div class="empty">No upcoming services yet.</div></div>`}</div>
     ${feed()}
