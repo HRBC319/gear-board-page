@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0d1014">
+<title>Gear Board · HRBC</title>
+<style>
+  :root {
+    --bg: #0d1014; --panel: #151a20; --panel-2: #1b2129; --line: #262e38;
+    --text: #e9edf2; --dim: #8b96a4; --faint: #5b6573;
+    --mic: #f2b84b; --pack: #5cc8d6; --ok: #6fcf8e; --warn: #ef6b5b;
+    --radius: 10px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { min-height: 100vh; padding: max(16px, env(safe-area-inset-top)) 16px 32px; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { font-weight: 700; letter-spacing: .02em; font-size: 20px; }
+  .brand small { display: block; font-weight: 500; color: var(--dim); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .spacer { flex: 1; }
+  .status { color: var(--dim); font-size: 13px; }
+  .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
+  .status.err .dot { background: var(--warn); }
+  .btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font-size: 14px; }
+  .btn:hover { border-color: var(--faint); }
+  .btn.primary { background: var(--mic); color: #1a1406; border-color: var(--mic); font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  .layout { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+  .plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+  .plan { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .plan-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 10px; }
+  .plan-head h2 { margin: 0; font-size: 18px; }
+  .plan-head .type { color: var(--dim); font-size: 13px; }
+  .plan-head .when { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .plan-head .when.soon { color: var(--mic); font-weight: 600; }
+  table.assign { width: 100%; border-collapse: collapse; font-size: 15px; }
+  table.assign td { padding: 9px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.assign tr:last-child td { border-bottom: 0; }
+  td.pos { color: var(--dim); font-size: 13px; width: 30%; white-space: nowrap; }
+  td.who { font-weight: 600; }
+  td.gear { text-align: right; white-space: nowrap; }
+  .chip { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; margin-left: 6px; }
+  .chip.mic { background: rgba(242,184,75,.14); color: var(--mic); }
+  .chip.pack { background: rgba(92,200,214,.14); color: var(--pack); }
+  .chip.unset { background: transparent; color: var(--faint); border: 1px dashed var(--line); font-weight: 500; }
+  .chip.clash { box-shadow: 0 0 0 2px var(--warn); }
+  tr.waiting td { opacity: .45; }
+  tr.waiting td.who::after { content: " · waiting"; font-weight: 400; color: var(--dim); font-size: 12px; }
+  .empty { padding: 18px 16px; color: var(--faint); font-size: 14px; }
+  .clash-note { padding: 10px 16px; background: rgba(239,107,91,.1); color: var(--warn); font-size: 13px; border-top: 1px solid var(--line); }
+
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  aside h3 { margin: 0; padding: 12px 16px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .feed { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; }
+  .feed li { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45; }
+  .feed li:last-child { border-bottom: 0; }
+  .feed .k-confirmed { color: var(--ok); } .feed .k-declined, .feed .k-removed { color: var(--warn); }
+  .feed time { display: block; color: var(--faint); font-size: 11px; }
+
+  /* editor */
+  .editor { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; max-width: 980px; }
+  .editor p.help { color: var(--dim); font-size: 14px; margin: 0 0 14px; line-height: 1.5; }
+  .erow { display: grid; grid-template-columns: 28px 1.3fr 1fr 1fr 1.3fr 64px; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .erow.headrow { color: var(--faint); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .erow input { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+  .erow input:focus { outline: none; border-color: var(--mic); }
+  .erow .tools { display: flex; gap: 4px; }
+  .icon { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--dim); padding: 4px 6px; font-size: 14px; line-height: 1; }
+  .icon:hover { border-color: var(--line); color: var(--text); }
+  .handle { color: var(--faint); text-align: center; font-size: 12px; }
+  .editor-actions { display: flex; gap: 10px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
+  .msg { font-size: 13px; color: var(--dim); }
+  .msg.err { color: var(--warn); }
+  @media (max-width: 640px) {
+    .erow { grid-template-columns: 1fr 1fr; }
+    .erow .handle, .erow.headrow { display: none; }
+    .erow { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .erow .tools { justify-content: flex-end; }
+  }
+
+  /* key prompt */
+  .gate { max-width: 380px; margin: 12vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .gate h1 { margin: 0 0 6px; font-size: 20px; }
+  .gate p { color: var(--dim); font-size: 14px; margin: 0 0 16px; }
+  .gate input { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+
+  /* kiosk: the Pi screen. Big type, next services only, no controls. */
+  body.kiosk { padding: 2.2vw 2.4vw; cursor: none; }
+  body.kiosk header .btn { display: none; }
+  body.kiosk .brand { font-size: 1.8vw; }
+  body.kiosk .brand small { font-size: .8vw; }
+  body.kiosk .status { font-size: 1vw; }
+  body.kiosk .clock { font-size: 2.4vw; font-weight: 700; font-variant-numeric: tabular-nums; }
+  body.kiosk .layout { grid-template-columns: 1fr 22vw; gap: 1.6vw; }
+  body.kiosk .plans { grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 1.6vw; }
+  body.kiosk .plan-head h2 { font-size: 1.7vw; }
+  body.kiosk .plan-head .type, body.kiosk .plan-head .when { font-size: 1vw; }
+  body.kiosk table.assign { font-size: 1.35vw; }
+  body.kiosk td.pos { font-size: 1.05vw; }
+  body.kiosk table.assign td { padding: .65vw 1.1vw; }
+  body.kiosk .chip { font-size: 1.1vw; padding: .25vw .8vw; }
+  body.kiosk aside h3 { font-size: .9vw; }
+  body.kiosk .feed li { font-size: 1vw; }
+  body.kiosk .feed time { font-size: .8vw; }
+  body.kiosk .feed { max-height: none; }
+  .clock { display: none; }
+  body.kiosk .clock { display: block; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const API = "https://vrmufxyjdmwuasvkpqfg.supabase.co/functions/v1/gear-board";
+const TZ = "America/Chicago";
+const qs = new URLSearchParams(location.search);
+const hash = new URLSearchParams(location.hash.slice(1));
+const KIOSK = qs.has("kiosk");
+if (KIOSK) document.body.classList.add("kiosk");
+
+// Key comes from the link (#k=...) once, then is remembered on this device.
+if (hash.get("k")) { localStorage.setItem("gearKey", hash.get("k")); history.replaceState(null, "", location.pathname + location.search); }
+let key = localStorage.getItem("gearKey") || "";
+let data = null, view = "board", draft = null, lastError = "";
+const $app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, headers: { "x-gear-key": key, "content-type": "application/json", ...(opts.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(body.error || `Error ${r.status}`); e.status = r.status; throw e; }
+  return body;
+}
+
+async function load() {
+  try {
+    data = await api("/board");
+    lastError = "";
+  } catch (e) {
+    if (e.status === 401) { key = ""; localStorage.removeItem("gearKey"); }
+    lastError = e.message;
+  }
+  render();
+}
+
+function fmtAgo(iso) {
+  if (!iso) return "never";
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60); return h < 24 ? `${h} hr ago` : new Date(iso).toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
+}
+function fmtWhen(iso) {
+  if (!iso) return { text: "", soon: false };
+  const d = new Date(iso), days = (d - Date.now()) / 86400000;
+  const text = d.toLocaleDateString("en-US", { timeZone: TZ, weekday: "short" });
+  return { text: days < 0.6 ? "Today" : text, soon: days < 0.6 };
+}
+
+function gearChips(p, clashes) {
+  const out = [];
+  const one = (val, cls) => out.push(val
+    ? `<span class="chip ${cls}${clashes.has(cls + ":" + val) ? " clash" : ""}">${esc(val)}</span>`
+    : "");
+  one(p.mic, "mic"); one(p.pack, "pack");
+  if (!p.mic && !p.pack) return `<span class="chip unset">not set</span>`;
+  return out.join("");
+}
+
+function planCard(plan) {
+  // A gear item handed to two confirmed people in the same plan is a clash.
+  const count = {};
+  for (const p of plan.people) if (p.status === "C") {
+    if (p.mic) count["mic:" + p.mic] = (count["mic:" + p.mic] || 0) + 1;
+    if (p.pack) count["pack:" + p.pack] = (count["pack:" + p.pack] || 0) + 1;
+  }
+  const clashes = new Set(Object.keys(count).filter((k) => count[k] > 1));
+  // One person on two positions (e.g. WL 1 + Acoustic) gets both rows.
+  const rows = plan.people.map((p) => `
+    <tr class="${p.status === "C" ? "" : "waiting"}">
+      <td class="pos">${esc(p.position_name)}</td>
+      <td class="who">${esc(p.person_name)}</td>
+      <td class="gear">${gearChips(p, clashes)}</td>
+    </tr>`).join("");
+  const when = fmtWhen(plan.sort_date);
+  return `
+    <section class="plan">
+      <div class="plan-head">
+        <h2>${esc(plan.dates || "Plan " + plan.plan_id)}</h2>
+        <span class="type">${esc(plan.service_type_name)}</span>
+        <span class="when ${when.soon ? "soon" : ""}">${esc(when.text)}</span>
+      </div>
+      ${rows ? `<table class="assign">${rows}</table>` : `<div class="empty">No one scheduled in a gear position yet.</div>`}
+      ${clashes.size ? `<div class="clash-note">Same gear given twice: ${[...clashes].map((c) => esc(c.split(":")[1])).join(", ")}. Check the gear table.</div>` : ""}
+    </section>`;
+}
+
+function feed() {
+  const label = { confirmed: "confirmed", declined: "declined", removed: "was removed from" };
+  const items = (data.events || []).map((e) => {
+    const d = e.detail || {}, g = [d.mic, d.pack].filter(Boolean).join(" + ");
+    return `<li><span class="k-${e.kind}">${esc(d.person)}</span> ${label[e.kind] || e.kind} ${esc(d.position)}
+      ${e.dates ? `· ${esc(e.dates)}` : ""}${e.kind === "confirmed" && g ? ` → <b>${esc(g)}</b>` : ""}
+      <time>${fmtAgo(e.at)}</time></li>`;
+  }).join("");
+  return `<aside><h3>Recent</h3><ul class="feed">${items || `<li class="empty">Nothing yet. Confirmations show up here.</li>`}</ul></aside>`;
+}
+
+function headerBar() {
+  const edit = data?.access === "edit";
+  return `<header>
+    <div class="brand">Gear Board<small>Mics &amp; in-ear packs</small></div>
+    <div class="spacer"></div>
+    <div class="clock" id="clock"></div>
+    <div class="status ${lastError ? "err" : ""}"><span class="dot"></span>${lastError ? esc(lastError) : `Planning Center synced ${fmtAgo(data?.last_sync)}`}</div>
+    ${edit && view === "board" ? `<button class="btn" id="syncBtn">Sync now</button><button class="btn primary" id="editBtn">Edit gear table</button>` : ""}
+    ${!edit && !KIOSK ? `<button class="btn" id="keyBtn">Enter edit key</button>` : ""}
+  </header>`;
+}
+
+function boardView() {
+  let plans = data.plans || [];
+  if (KIOSK) plans = plans.slice(0, Number(qs.get("count")) || 2);
+  if (KIOSK) document.body.style.setProperty("--cols", Math.min(plans.length || 1, 3));
+  const unset = (data.positions || []).filter((p) => !p.mic && !p.pack).length;
+  const banner = !KIOSK && data.access === "edit" && unset === (data.positions || []).length
+    ? `<p class="status" style="margin:-6px 0 16px">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>` : "";
+  const notConnected = !data.pco_connected && !KIOSK
+    ? `<p class="status err" style="margin:-6px 0 16px"><span class="dot"></span>Planning Center token isn't set yet, so only webhook updates arrive.</p>` : "";
+  return headerBar() + banner + notConnected + `<div class="layout">
+    <div class="plans">${plans.map(planCard).join("") || `<div class="plan"><div class="empty">No upcoming services yet.</div></div>`}</div>
+    ${feed()}
+  </div>`;
+}
+
+function editView() {
+  const known = data.known_positions || [];
+  const rows = draft.map((p, i) => `
+    <div class="erow" data-i="${i}">
+      <div class="handle">${i + 1}</div>
+      <input list="knownPos" data-f="position_name" value="${esc(p.position_name)}" placeholder="Position (exact PCO name)">
+      <input data-f="mic" value="${esc(p.mic)}" placeholder="Mic, e.g. Handheld 1">
+      <input data-f="pack" value="${esc(p.pack)}" placeholder="Pack, e.g. IEM 4">
+      <input data-f="notes" value="${esc(p.notes)}" placeholder="Notes (optional)">
+      <div class="tools">
+        <button class="icon" data-act="up" title="Move up" aria-label="Move up">↑</button>
+        <button class="icon" data-act="del" title="Remove" aria-label="Remove">✕</button>
+      </div>
+    </div>`).join("");
+  return headerBar() + `<div class="editor">
+    <p class="help">Each Planning Center position gets the mic and pack written here. Whoever confirms for that position is handed that gear on the board. Leave a box blank if a position doesn't need it. The position name has to match Planning Center exactly (pick from the list as you type).</p>
+    <div class="erow headrow"><div></div><div>Position</div><div>Mic</div><div>In-ear pack</div><div>Notes</div><div></div></div>
+    ${rows}
+    <datalist id="knownPos">${known.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+    <div class="editor-actions">
+      <button class="btn" id="addRow">+ Add position</button>
+      <div class="spacer"></div>
+      <span class="msg" id="msg"></span>
+      <button class="btn" id="cancelEdit">Cancel</button>
+      <button class="btn primary" id="saveEdit">Save</button>
+    </div>
+  </div>`;
+}
+
+function gate(msg) {
+  $app.innerHTML = `<form class="gate" id="gate">
+    <h1>Gear Board</h1>
+    <p>${esc(msg || "Enter the board key to continue.")}</p>
+    <input id="keyIn" type="password" autocomplete="current-password" placeholder="Key" autofocus>
+    <button class="btn primary" style="width:100%">Open</button>
+  </form>`;
+  document.getElementById("gate").onsubmit = (e) => {
+    e.preventDefault(); key = document.getElementById("keyIn").value.trim();
+    localStorage.setItem("gearKey", key); load();
+  };
+}
+
+function render() {
+  if (!key) return gate(lastError && lastError !== "Wrong or missing key" ? lastError : (lastError ? "That key didn't work." : ""));
+  if (!data) { $app.innerHTML = headerBar(); return; }
+  $app.innerHTML = view === "edit" ? editView() : boardView();
+  wire();
+  tick();
+}
+
+function readDraft() {
+  document.querySelectorAll(".erow[data-i]").forEach((row) => {
+    const p = draft[+row.dataset.i];
+    row.querySelectorAll("input").forEach((inp) => (p[inp.dataset.f] = inp.value));
+  });
+}
+
+function wire() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  on("editBtn", () => { draft = data.positions.map((p) => ({ ...p })); view = "edit"; render(); });
+  on("keyBtn", () => { key = ""; localStorage.removeItem("gearKey"); gate("Enter the edit key."); });
+  on("syncBtn", async (e) => {
+    e.target.disabled = true; e.target.textContent = "Syncing…";
+    try { await api("/sync", { method: "POST" }); } catch (err) { alert(err.message); }
+    load();
+  });
+  on("addRow", () => { readDraft(); draft.push({ position_name: "", mic: "", pack: "", notes: "" }); render();
+    const rows = document.querySelectorAll(".erow[data-i] input[data-f=position_name]"); rows[rows.length - 1]?.focus(); });
+  on("cancelEdit", () => { view = "board"; draft = null; render(); });
+  on("saveEdit", async (e) => {
+    readDraft();
+    const msg = document.getElementById("msg");
+    e.target.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
+    try {
+      await api("/positions", { method: "PUT", body: JSON.stringify({ positions: draft }) });
+      view = "board"; draft = null; await load();
+    } catch (err) { msg.className = "msg err"; msg.textContent = err.message; e.target.disabled = false; }
+  });
+  document.querySelectorAll(".erow [data-act]").forEach((b) => (b.onclick = () => {
+    readDraft();
+    const i = +b.closest(".erow").dataset.i;
+    if (b.dataset.act === "del") draft.splice(i, 1);
+    if (b.dataset.act === "up" && i > 0) [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]];
+    render();
+  }));
+}
+
+function tick() {
+  const c = document.getElementById("clock");
+  if (c) c.textContent = new Date().toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+}
+
+setInterval(tick, 10000);
+// Refresh the board every 30 s (never while editing).
+setInterval(() => { if (view === "board" && key) load(); }, 30000);
+// Kiosk: reload the whole page every 6 hours so a long-running screen picks up page updates.
+if (KIOSK) setTimeout(() => location.reload(), 6 * 3600 * 1000);
+load();
+</script>
+</body>
+</html>
