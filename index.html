@@ -48,13 +48,18 @@
   td.pos { color: var(--dim); font-size: 13px; width: 30%; white-space: nowrap; }
   td.who { font-weight: 600; }
   td.gear { text-align: right; white-space: nowrap; }
+  .who-wrap { display: inline-flex; align-items: center; gap: 12px; }
+  .av { position: relative; display: inline-flex; flex: none; }
+  .av img.avatar { position: absolute; inset: 0; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel-2); border: 1px solid var(--line); }
+  .avatar.ini { display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: var(--dim); }
+  tr.waiting .nm::after { content: " · waiting"; font-weight: 400; color: var(--dim); font-size: 12px; }
   .chip { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; margin-left: 6px; }
   .chip.mic { background: rgba(242,184,75,.14); color: var(--mic); }
   .chip.pack { background: rgba(92,200,214,.14); color: var(--pack); }
   .chip.unset { background: transparent; color: var(--faint); border: 1px dashed var(--line); font-weight: 500; }
   .chip.clash { box-shadow: 0 0 0 2px var(--warn); }
   tr.waiting td { opacity: .45; }
-  tr.waiting td.who::after { content: " · waiting"; font-weight: 400; color: var(--dim); font-size: 12px; }
   .empty { padding: 18px 16px; color: var(--faint); font-size: 14px; }
   .clash-note { padding: 10px 16px; background: rgba(239,107,91,.1); color: var(--warn); font-size: 13px; border-top: 1px solid var(--line); }
 
@@ -121,6 +126,23 @@
   body.kiosk.single td.pos { font-size: 1.4vw; }
   body.kiosk.single table.assign td { padding: .75vw 1.4vw; }
   body.kiosk.single .chip { font-size: 1.5vw; padding: .3vw 1vw; }
+  body.kiosk .avatar { width: 3vw; height: 3vw; } body.kiosk .avatar.ini { font-size: 1vw; }
+  body.kiosk .who-wrap { gap: 1vw; }
+  body.kiosk.single .avatar { width: 2.9vw; height: 2.9vw; } body.kiosk.single .avatar.ini { font-size: 1.1vw; }
+  body.kiosk.single table.assign td { padding: .3vw 1.4vw; }
+  @media (max-width: 640px) {
+    body { padding-left: 10px; padding-right: 10px; }
+    header .status { order: 5; width: 100%; }
+    .layout, .plans, body.single .plans { grid-template-columns: minmax(0, 1fr); }
+    .plan-head { flex-wrap: wrap; row-gap: 2px; }
+    .plan-head .when { margin-left: 0; width: 100%; }
+    table.assign { font-size: 14px; }
+    table.assign td { padding: 8px 10px; }
+    td.pos { width: auto; white-space: normal; font-size: 12px; }
+    .who-wrap { gap: 8px; }
+    .avatar { width: 30px; height: 30px; }
+    .chip { margin-left: 3px; padding: 2px 7px; font-size: 12px; }
+  }
   .clock { display: none; }
   body.kiosk .clock { display: block; }
 </style>
@@ -194,6 +216,16 @@ function gearChips(p, clashes) {
   return out.join("");
 }
 
+const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+// Team photos are private: served by the function only with a key. ?v= busts the cache when a photo changes.
+function avatar(p) {
+  // Initials sit underneath; the photo covers them, and removes itself if it fails to load.
+  const ini = `<span class="avatar ini">${esc(initials(p.person_name))}</span>`;
+  if (!p.photo_v || !p.person_id) return `<span class="av">${ini}</span>`;
+  const src = `${API}/photo/${encodeURIComponent(p.person_id)}?v=${p.photo_v}&k=${encodeURIComponent(key)}`;
+  return `<span class="av">${ini}<img class="avatar" src="${esc(src)}" alt="" onerror="this.remove()"></span>`;
+}
+
 function planCard(plan) {
   // A gear item handed to two confirmed people in the same plan is a clash.
   const count = {};
@@ -206,7 +238,7 @@ function planCard(plan) {
   const rows = plan.people.map((p) => `
     <tr class="${p.status === "C" ? "" : "waiting"}">
       <td class="pos">${esc(p.position_name)}</td>
-      <td class="who">${esc(p.person_name)}</td>
+      <td class="who"><span class="who-wrap">${avatar(p)}<span class="nm">${esc(p.person_name)}</span></span></td>
       <td class="gear">${gearChips(p, clashes)}</td>
     </tr>`).join("");
   const when = fmtWhen(plan);
