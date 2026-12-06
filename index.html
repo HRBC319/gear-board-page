@@ -10,7 +10,7 @@
   :root {
     --bg: #0b0d10; --panel: #14181d; --panel-2: #1a1f26; --line: #252c35;
     --text: #eef1f5; --dim: #8d97a5; --faint: #5a6370;
-    --mic: #f4b942; --pack: #4fd1e0; --ok: #6fcf8e; --warn: #ef6b5b;
+    --mic: #f4b942; --pack: #4fd1e0; --wl: #b79cff; --ok: #6fcf8e; --warn: #ef6b5b;
     --gap: 14px;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
@@ -66,9 +66,11 @@
           background: rgba(12,15,19,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
           backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3); }
   .pill svg { width: 5.2cqw; height: 5.2cqw; flex: none; }
-  .pill.mic svg { color: var(--mic); } .pill.pack svg { color: var(--pack); }
+  .pill.mic svg { color: var(--mic); } .pill.pack svg { color: var(--pack); } .pill.wl svg { color: var(--wl); }
   .pill.mic { box-shadow: inset 0 0 0 1px rgba(244,185,66,.45); }
   .pill.pack { box-shadow: inset 0 0 0 1px rgba(79,209,224,.45); }
+  .pill.wl { box-shadow: inset 0 0 0 1px rgba(183,156,255,.5); }
+  .pill.wl small { font-weight: 500; color: rgba(255,255,255,.7); font-size: .85em; }
   .pill.unset { color: rgba(255,255,255,.55); font-weight: 500; padding-left: 3.2cqw; }
   .pill.clash { box-shadow: inset 0 0 0 .8cqw var(--warn); }
   .tile.waiting img.ph { filter: grayscale(1) brightness(.5); }
@@ -107,13 +109,15 @@
   body.kiosk { --gap: 1vw; --radius: 1.2vw; }
 
   /* ---------- editor ---------- */
-  .editor { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 980px; }
+  .editor { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 1240px; }
   .editor p.help { color: var(--dim); font-size: 14px; margin: 0 0 14px; line-height: 1.5; }
-  .erow { display: grid; grid-template-columns: 28px 1.3fr 1fr 1fr 1.3fr 64px; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .erow { display: grid; grid-template-columns: 28px 1.25fr 1fr 1fr 1fr 1fr 1.1fr 64px; gap: 8px; align-items: center; margin-bottom: 6px; }
   .erow.headrow { color: var(--faint); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-  .erow input { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 14px; }
-  .erow input:focus { outline: none; border-color: var(--mic); }
+  .erow input, .erow select { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+  .erow select { color: var(--text); }
+  .erow input:focus, .erow select:focus { outline: none; border-color: var(--mic); }
   .erow .tools { display: flex; gap: 4px; }
+  .erow > * { min-width: 0; }
   .icon { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--dim); padding: 4px 6px; font-size: 14px; line-height: 1; }
   .icon:hover { border-color: var(--line); color: var(--text); }
   .handle { color: var(--faint); text-align: center; font-size: 12px; }
@@ -198,19 +202,31 @@ function peopleOf(plan) {
   const by = new Map();
   for (const p of plan.people) {
     const k = p.person_id || p.person_name;
-    if (!by.has(k)) by.set(k, { ...p, positions: [], mics: [], packs: [], confirmed: false });
+    if (!by.has(k)) by.set(k, { ...p, positions: [], mics: [], packs: [], wls: [], confirmed: false });
     const t = by.get(k);
     t.positions.push(p.position_name);
-    if (p.status === "C") { t.confirmed = true; t.mics.push(p.mic); t.packs.push(p.pack); }
-    else { t.waitMics = (t.waitMics || []).concat(p.mic); t.waitPacks = (t.waitPacks || []).concat(p.pack); }
+    const w = p.wireless ? { id: p.wireless, for: p.wireless_for || "" } : null;
+    if (p.status === "C") { t.confirmed = true; t.mics.push(p.mic); t.packs.push(p.pack); if (w) t.wls.push(w); }
+    else { t.waitMics = (t.waitMics || []).concat(p.mic); t.waitPacks = (t.waitPacks || []).concat(p.pack); if (w) (t.waitWls = t.waitWls || []).push(w); }
   }
   return [...by.values()].map((t) => ({
     ...t, positions: uniq(t.positions),
     mics: uniq(t.confirmed ? t.mics : t.waitMics || []), packs: uniq(t.confirmed ? t.packs : t.waitPacks || []),
+    wls: uniqWl(t.confirmed ? t.wls : t.waitWls || []),
   }));
 }
 
+function uniqWl(list) {
+  const seen = new Map();
+  for (const w of list) if (!seen.has(w.id)) seen.set(w.id, w);
+  return [...seen.values()];
+}
+// Wireless pack uses, as picked on the edit screen; the board shows the short word.
+const WL_FOR = ["Headset mic", "Acoustic guitar", "Electric guitar", "Bass guitar"];
+const wlShort = (f) => f.replace(/ (mic|guitar)$/i, "");
+
 const ICON = {
+  wl: `<svg viewBox="0 0 24 24" aria-label="Wireless pack"><path fill="currentColor" d="M9 9h6a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 15 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9Zm1 3v2h4v-2h-4ZM11.25 3h1.5v5h-1.5V3ZM6.7 3.2l1.06 1.06a6 6 0 0 0 0 8.48L6.7 13.8a7.5 7.5 0 0 1 0-10.6Zm10.6 0a7.5 7.5 0 0 1 0 10.6l-1.06-1.06a6 6 0 0 0 0-8.48L17.3 3.2Z"/></svg>`,
   mic: `<svg viewBox="0 0 24 24" aria-label="Mic"><path fill="currentColor" d="M12 14.5a3 3 0 0 0 3-3V5.5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5.5-3a5.5 5.5 0 0 1-11 0H5a7 7 0 0 0 6.25 6.96V21h1.5v-2.54A7 7 0 0 0 19 11.5h-1.5Z"/></svg>`,
   pack: `<svg viewBox="0 0 24 24" aria-label="In-ear pack"><path fill="currentColor" d="M12 3a8.5 8.5 0 0 0-8.5 8.5V17a3 3 0 0 0 3 3H8a1 1 0 0 0 1-1v-5.5a1 1 0 0 0-1-1H5v-1a7 7 0 0 1 14 0v1h-3a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h1.5a3 3 0 0 0 3-3v-5.5A8.5 8.5 0 0 0 12 3Z"/></svg>`,
 };
@@ -220,7 +236,8 @@ function tile(t, clashes) {
     ? `<img class="ph" src="${esc(`${API}/photo/${encodeURIComponent(t.person_id)}?v=${t.photo_v}&k=${encodeURIComponent(key)}`)}" alt="" onerror="this.remove()">`
     : "";
   const pill = (cls, v) => `<span class="pill ${cls}${clashes.has(cls + ":" + v) ? " clash" : ""}">${ICON[cls]}${esc(v)}</span>`;
-  const gear = [...t.mics.map((m) => pill("mic", m)), ...t.packs.map((p) => pill("pack", p))].join("")
+  const wlPill = (w) => `<span class="pill wl${clashes.has("wl:" + w.id) ? " clash" : ""}">${ICON.wl}${esc(w.id)}${w.for ? ` <small>${esc(wlShort(w.for))}</small>` : ""}</span>`;
+  const gear = [...t.mics.map((m) => pill("mic", m)), ...t.wls.map(wlPill), ...t.packs.map((p) => pill("pack", p))].join("")
     || `<span class="pill unset">No gear set</span>`;
   return `<article class="tile${t.confirmed ? "" : " waiting"}">
     <div class="ini">${esc(initials(t.person_name))}</div>
@@ -263,7 +280,7 @@ addEventListener("resize", fitTiles);
 function headerBar() {
   const edit = data?.access === "edit";
   return `<header>
-    <div class="brand">Gear Board<small>Mics &amp; in-ear packs</small></div>
+    <div class="brand">Gear Board<small>Mics, wireless &amp; in-ear packs</small></div>
     <div class="spacer"></div>
     <div class="clock" id="clock"></div>
     <div class="status ${lastError ? "err" : ""}" id="status"><span class="dot"></span>${lastError ? esc(lastError) : `Planning Center synced ${fmtAgo(data?.last_sync)}`}</div>
@@ -275,7 +292,7 @@ function headerBar() {
 function feed() {
   const label = { confirmed: "confirmed", declined: "declined", removed: "was removed from" };
   const items = (data.events || []).map((e) => {
-    const d = e.detail || {}, g = [d.mic, d.pack].filter(Boolean).join(" + ");
+    const d = e.detail || {}, g = [d.mic, d.wireless, d.pack].filter(Boolean).join(" + ");
     return `<li><span class="k-${e.kind}">${esc(d.person)}</span> ${label[e.kind] || e.kind} ${esc(d.position)}
       ${e.dates ? `· ${esc(e.dates)}` : ""}${e.kind === "confirmed" && g ? ` → <b>${esc(g)}</b>` : ""}<time>${fmtAgo(e.at)}</time></li>`;
   }).join("");
@@ -286,7 +303,7 @@ function boardView() {
   // One service at a time; the server moves on 3 hours after its last service ends.
   const plan = (data.plans || [])[0];
   const notes = [];
-  if (data.access === "edit" && (data.positions || []).every((p) => !p.mic && !p.pack)) notes.push(`<p class="note">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>`);
+  if (data.access === "edit" && (data.positions || []).every((p) => !p.mic && !p.pack && !p.wireless)) notes.push(`<p class="note">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>`);
   if (!data.pco_connected) notes.push(`<p class="note err">Planning Center isn't connected yet (access token not set).</p>`);
   if (!plan) return headerBar() + notes.join("") + `<div class="empty">No upcoming services yet.</div>` + feed();
   const people = peopleOf(plan);
@@ -295,6 +312,7 @@ function boardView() {
   for (const t of people) if (t.confirmed) {
     for (const m of t.mics) count["mic:" + m] = (count["mic:" + m] || 0) + 1;
     for (const p of t.packs) count["pack:" + p] = (count["pack:" + p] || 0) + 1;
+    for (const w of t.wls) count["wl:" + w.id] = (count["wl:" + w.id] || 0) + 1;
   }
   const clashes = new Set(Object.keys(count).filter((k) => count[k] > 1));
   const when = fmtWhen(plan);
@@ -315,7 +333,13 @@ function editView() {
       <div class="handle">${i + 1}</div>
       <input list="knownPos" data-f="position_name" value="${esc(p.position_name)}" placeholder="Position (exact PCO name)">
       <input data-f="mic" value="${esc(p.mic)}" placeholder="Mic, e.g. Handheld 1">
-      <input data-f="pack" value="${esc(p.pack)}" placeholder="Pack, e.g. IEM 4">
+      <input data-f="wireless" value="${esc(p.wireless || "")}" placeholder="Wireless pack, e.g. TX 3">
+      <select data-f="wireless_for" aria-label="Wireless pack used for">
+        <option value="">${p.wireless ? "Used for…" : "—"}</option>
+        ${[...WL_FOR, ...(p.wireless_for && !WL_FOR.includes(p.wireless_for) ? [p.wireless_for] : [])]
+          .map((o) => `<option${o === p.wireless_for ? " selected" : ""}>${esc(o)}</option>`).join("")}
+      </select>
+      <input data-f="pack" value="${esc(p.pack)}" placeholder="In-ear pack, e.g. IEM 4">
       <input data-f="notes" value="${esc(p.notes)}" placeholder="Notes (optional)">
       <div class="tools">
         <button class="icon" data-act="up" title="Move up" aria-label="Move up">↑</button>
@@ -323,8 +347,8 @@ function editView() {
       </div>
     </div>`).join("");
   return headerBar() + `<div class="editor">
-    <p class="help">Each Planning Center position gets the mic and pack written here. Whoever confirms for that position is handed that gear on the board. Leave a box blank if a position doesn't need it. The position name has to match Planning Center exactly (pick from the list as you type).</p>
-    <div class="erow headrow"><div></div><div>Position</div><div>Mic</div><div>In-ear pack</div><div>Notes</div><div></div></div>
+    <p class="help">Each Planning Center position gets the mic, wireless pack and in-ear pack written here. A wireless pack can be for a headset mic or a guitar: pick which under <b>Used for</b>. Whoever confirms for that position is handed that gear on the board. Leave a box blank if a position doesn't need it. The position name has to match Planning Center exactly (pick from the list as you type).</p>
+    <div class="erow headrow"><div></div><div>Position</div><div>Mic</div><div>Wireless pack</div><div>Used for</div><div>In-ear pack</div><div>Notes</div><div></div></div>
     ${rows}
     <datalist id="knownPos">${known.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
     <div class="editor-actions">
@@ -368,7 +392,7 @@ function render() {
 function readDraft() {
   document.querySelectorAll(".erow[data-i]").forEach((row) => {
     const p = draft[+row.dataset.i];
-    row.querySelectorAll("input").forEach((inp) => (p[inp.dataset.f] = inp.value));
+    row.querySelectorAll("input, select").forEach((inp) => (p[inp.dataset.f] = inp.value));
   });
 }
 
@@ -381,7 +405,7 @@ function wire() {
     try { await api("/sync", { method: "POST" }); } catch (err) { alert(err.message); }
     lastSig = ""; load();
   });
-  on("addRow", () => { readDraft(); draft.push({ position_name: "", mic: "", pack: "", notes: "" }); lastSig = ""; render();
+  on("addRow", () => { readDraft(); draft.push({ position_name: "", mic: "", wireless: "", wireless_for: "", pack: "", notes: "" }); lastSig = ""; render();
     const rows = document.querySelectorAll(".erow[data-i] input[data-f=position_name]"); rows[rows.length - 1]?.focus(); });
   on("cancelEdit", () => { view = "board"; draft = null; render(); });
   on("saveEdit", async (e) => {
