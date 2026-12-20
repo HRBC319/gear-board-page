@@ -225,8 +225,12 @@ function peopleOf(plan) {
 //    else whoever is on Music Director/MD, else Bass Guitar, else EG 1.
 // 2. In-ear packs: WLs come first. A WL with no pack of their own (WL 5, 6, ...) takes a free
 //    pack (an unused WL pack, then Bass, then EG 1). If none is free, they take the Bass pack,
-//    then the EG 1 pack, and that player goes on a hardwired in-ear.
-const HARDWIRED = "Hardwired IEM", SPARE_MIC = "Spare mic";
+//    then the EG 1 pack, and that player goes on a hardwired in-ear. After that the spare
+//    pack (copy a frequency), then hardwired.
+// 3. "Hardwired IEM" on an instrument row (Acoustic) only counts if the player has no other
+//    in-ear, so WL 1 on acoustic keeps just their WL pack.
+// 4. Anyone left with no in-ear at all gets a "No in-ear yet" flag (EG 2 / Strings, you assign).
+const HARDWIRED = "Hardwired IEM", SPARE_MIC = "Spare mic", SPARE_PACK = "Spare pack (copy freq)";
 const MD_POS = "Music Director/MD", BASS = "Bass Guitar", EG1 = "EG 1";
 const isWL = (pos) => /^WL \d+$/.test(pos);
 const wlNum = (t) => Math.min(...t.positions.filter(isWL).map((p) => +p.slice(3)));
@@ -244,14 +248,23 @@ function applyRules(people, plan) {
   }
   const rows = [...[...table.values()].filter((r) => isWL(r.position_name)), table.get(BASS), table.get(EG1)];
   const pool = rows.filter((r) => r && r.pack).map((r) => ({ pack: r.pack, pos: r.position_name, owner: on(r.position_name), used: false }));
-  const needers = people.filter((t) => t.positions.some(isWL) && !t.packs.length).sort((a, b) => wlNum(a) - wlNum(b));
+  const realPack = (t) => t.packs.some((p) => p !== HARDWIRED);
+  const needers = people.filter((t) => t.positions.some(isWL) && !realPack(t)).sort((a, b) => wlNum(a) - wlNum(b));
+  let sparePackUsed = false;
   for (const t of needers) {
     let slot = pool.find((s) => !s.owner && !s.used);
     if (!slot) {
       slot = [BASS, EG1].map((pos) => pool.find((s) => s.pos === pos && !s.used && s.owner && s.owner !== t)).find(Boolean);
       if (slot) slot.owner.packs = slot.owner.packs.map((p) => (p === slot.pack ? HARDWIRED : p));
     }
-    if (slot) { slot.used = true; t.packs.push(slot.pack); } else t.packs.push(HARDWIRED);
+    if (slot) { slot.used = true; t.packs.push(slot.pack); }
+    else if (!sparePackUsed) { sparePackUsed = true; t.packs.push(SPARE_PACK); }
+    else t.packs.push(HARDWIRED);
+  }
+  for (const t of people) {
+    t.packs = [...new Set(t.packs)];
+    if (realPack(t)) t.packs = t.packs.filter((p) => p !== HARDWIRED);
+    t.noIem = !t.packs.length;
   }
   return { mdMic, mdAuto, mdHolder };
 }
@@ -277,7 +290,8 @@ function tile(t, clashes) {
     : "";
   const pill = (cls, v) => `<span class="pill ${cls}${clashes.has(cls + ":" + v) ? " clash" : ""}">${ICON[cls]}${esc(v)}</span>`;
   const wlPill = (w) => `<span class="pill wl${clashes.has("wl:" + w.id) ? " clash" : ""}">${ICON.wl}${esc(w.id)}${w.for ? ` <small>${esc(wlShort(w.for))}</small>` : ""}</span>`;
-  const gear = [...t.mics.map((m) => pill("mic", m)), ...t.wls.map(wlPill), ...t.packs.map((p) => pill("pack", p))].join("")
+  const gear = [...t.mics.map((m) => pill("mic", m)), ...t.wls.map(wlPill), ...t.packs.map((p) => pill("pack", p)),
+    ...(t.noIem && (t.mics.length || t.wls.length) ? [`<span class="pill unset">No in-ear yet</span>`] : [])].join("")
     || `<span class="pill unset">No gear set</span>`;
   return `<article class="tile${t.confirmed ? "" : " waiting"}">
     <div class="ini">${esc(initials(t.person_name))}</div>
