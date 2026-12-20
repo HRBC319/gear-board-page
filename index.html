@@ -91,6 +91,8 @@
   .feed .k-confirmed { color: var(--ok); } .feed .k-declined, .feed .k-removed { color: var(--warn); }
   .feed time { display: block; color: var(--faint); font-size: 11px; }
 
+  .mdpick { display: block; margin-top: 8px; font-size: 13px; color: var(--dim); }
+  .mdpick select { margin-left: 6px; font: inherit; color: inherit; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 4px 8px; }
   /* ---------- kiosk (the screen) ---------- */
   body.kiosk { height: 100vh; overflow: hidden; padding: 1.8vh 2vw; }
   /* Mouse pointer hides after 5 s without movement on the board (comes back on move). */
@@ -218,6 +220,42 @@ function peopleOf(plan) {
   }));
 }
 
+// ---------- equipment rules ----------
+// 1. MD mic (the mic on the Music Director/MD row): a per-service pick on the board wins,
+//    else whoever is on Music Director/MD, else Bass Guitar, else EG 1.
+// 2. In-ear packs: WLs come first. A WL with no pack of their own (WL 5, 6, ...) takes a free
+//    pack (an unused WL pack, then Bass, then EG 1). If none is free, they take the Bass pack,
+//    then the EG 1 pack, and that player goes on a hardwired in-ear.
+const HARDWIRED = "Hardwired IEM", SPARE_MIC = "Spare mic";
+const MD_POS = "Music Director/MD", BASS = "Bass Guitar", EG1 = "EG 1";
+const isWL = (pos) => /^WL \d+$/.test(pos);
+const wlNum = (t) => Math.min(...t.positions.filter(isWL).map((p) => +p.slice(3)));
+function applyRules(people, plan) {
+  const table = new Map((data.positions || []).map((p) => [p.position_name, p]));
+  const on = (pos) => people.find((t) => t.positions.includes(pos)) || null;
+  const mdMic = table.get(MD_POS)?.mic || "";
+  const mdAuto = on(MD_POS) || on(BASS) || on(EG1);
+  let mdHolder = null;
+  if (mdMic) {
+    const picked = plan.md_person_id && people.find((t) => String(t.person_id) === String(plan.md_person_id));
+    mdHolder = picked || mdAuto;
+    for (const t of people) t.mics = t.mics.filter((m) => m !== mdMic);
+    if (mdHolder) mdHolder.mics.push(mdMic);
+  }
+  const rows = [...[...table.values()].filter((r) => isWL(r.position_name)), table.get(BASS), table.get(EG1)];
+  const pool = rows.filter((r) => r && r.pack).map((r) => ({ pack: r.pack, pos: r.position_name, owner: on(r.position_name), used: false }));
+  const needers = people.filter((t) => t.positions.some(isWL) && !t.packs.length).sort((a, b) => wlNum(a) - wlNum(b));
+  for (const t of needers) {
+    let slot = pool.find((s) => !s.owner && !s.used);
+    if (!slot) {
+      slot = [BASS, EG1].map((pos) => pool.find((s) => s.pos === pos && !s.used && s.owner && s.owner !== t)).find(Boolean);
+      if (slot) slot.owner.packs = slot.owner.packs.map((p) => (p === slot.pack ? HARDWIRED : p));
+    }
+    if (slot) { slot.used = true; t.packs.push(slot.pack); } else t.packs.push(HARDWIRED);
+  }
+  return { mdMic, mdAuto, mdHolder };
+}
+
 function uniqWl(list) {
   const seen = new Map();
   for (const w of list) if (!seen.has(w.id)) seen.set(w.id, w);
@@ -310,6 +348,7 @@ function boardView() {
   if (!plan) return headerBar() + notes.join("") + `<div class="empty">No upcoming services yet.</div>` + feed();
   // Only confirmed people get a tile; waiting (not yet answered) and declined are left off.
   const people = peopleOf(plan).filter((t) => t.confirmed);
+  const md = applyRules(people, plan);
   // Same mic or pack handed to two confirmed people = clash.
   const count = {};
   for (const t of people) if (t.confirmed) {
@@ -317,12 +356,18 @@ function boardView() {
     for (const p of t.packs) count["pack:" + p] = (count["pack:" + p] || 0) + 1;
     for (const w of t.wls) count["wl:" + w.id] = (count["wl:" + w.id] || 0) + 1;
   }
-  const clashes = new Set(Object.keys(count).filter((k) => count[k] > 1));
+  // Hardwired in-ears and spare mics aren't single items, so two of them is fine.
+  const clashes = new Set(Object.keys(count).filter((k) => count[k] > 1 && ![HARDWIRED, SPARE_MIC].includes(k.split(":")[1])));
   const when = fmtWhen(plan);
   return headerBar() + notes.join("") + `
     <div class="service">
       <h1>${esc(plan.service_type_name || "Service")}</h1>
       <span class="sub">${esc((plan.dates || "").replace(/, \d{4}$/, ""))}${when.text ? ` · <span class="${when.soon ? "soon" : ""}">${esc(when.text)}</span>` : ""}</span>
+      ${data.access === "edit" && !KIOSK && md.mdMic ? `<label class="mdpick">MD mic (${esc(md.mdMic)}) goes to
+        <select id="mdSel" data-plan="${esc(plan.plan_id)}">
+          <option value="">Automatic${md.mdAuto ? ` (${esc(md.mdAuto.person_name)})` : " (nobody on Bass or EG 1)"}</option>
+          ${people.map((t) => `<option value="${esc(t.person_id)}"${md.mdHolder === t && plan.md_person_id && String(plan.md_person_id) === String(t.person_id) ? " selected" : ""}>${esc(t.person_name)}</option>`).join("")}
+        </select></label>` : ""}
     </div>
     ${clashes.size ? `<div class="clash-note">Same gear given to two people: ${[...clashes].map((c) => esc(c.split(":")[1])).join(", ")}. Check the gear table.</div>` : ""}
     <div class="stage">${people.length ? `<div class="tiles">${people.map((t) => tile(t, clashes)).join("")}</div>` : `<div class="empty">No one has confirmed yet.</div>`}</div>
@@ -410,6 +455,13 @@ function wire() {
   });
   on("addRow", () => { readDraft(); draft.push({ position_name: "", mic: "", wireless: "", wireless_for: "", pack: "", notes: "" }); lastSig = ""; render();
     const rows = document.querySelectorAll(".erow[data-i] input[data-f=position_name]"); rows[rows.length - 1]?.focus(); });
+  const mdSel = document.getElementById("mdSel");
+  if (mdSel) mdSel.onchange = async () => {
+    mdSel.disabled = true;
+    try { await api(`/plan/${mdSel.dataset.plan}/md`, { method: "PUT", body: JSON.stringify({ person_id: mdSel.value }) }); }
+    catch (err) { alert(err.message); }
+    lastSig = ""; load();
+  };
   on("cancelEdit", () => { view = "board"; draft = null; render(); });
   on("saveEdit", async (e) => {
     readDraft();
