@@ -308,7 +308,8 @@ function boardView() {
   if (data.access === "edit" && (data.positions || []).every((p) => !p.mic && !p.pack && !p.wireless)) notes.push(`<p class="note">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>`);
   if (!data.pco_connected) notes.push(`<p class="note err">Planning Center isn't connected yet (access token not set).</p>`);
   if (!plan) return headerBar() + notes.join("") + `<div class="empty">No upcoming services yet.</div>` + feed();
-  const people = peopleOf(plan);
+  // Only confirmed people get a tile; waiting (not yet answered) and declined are left off.
+  const people = peopleOf(plan).filter((t) => t.confirmed);
   // Same mic or pack handed to two confirmed people = clash.
   const count = {};
   for (const t of people) if (t.confirmed) {
@@ -324,7 +325,7 @@ function boardView() {
       <span class="sub">${esc((plan.dates || "").replace(/, \d{4}$/, ""))}${when.text ? ` · <span class="${when.soon ? "soon" : ""}">${esc(when.text)}</span>` : ""}</span>
     </div>
     ${clashes.size ? `<div class="clash-note">Same gear given to two people: ${[...clashes].map((c) => esc(c.split(":")[1])).join(", ")}. Check the gear table.</div>` : ""}
-    <div class="stage">${people.length ? `<div class="tiles">${people.map((t) => tile(t, clashes)).join("")}</div>` : `<div class="empty">No one scheduled in a gear position yet.</div>`}</div>
+    <div class="stage">${people.length ? `<div class="tiles">${people.map((t) => tile(t, clashes)).join("")}</div>` : `<div class="empty">No one has confirmed yet.</div>`}</div>
     ${feed()}`;
 }
 
