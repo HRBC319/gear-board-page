@@ -92,7 +92,9 @@
   .feed time { display: block; color: var(--faint); font-size: 11px; }
 
   /* ---------- kiosk (the screen) ---------- */
-  body.kiosk { height: 100vh; overflow: hidden; padding: 1.8vh 2vw; cursor: none; }
+  body.kiosk { height: 100vh; overflow: hidden; padding: 1.8vh 2vw; }
+  /* Mouse pointer hides after 5 s without movement on the board (comes back on move). */
+  body.idle, body.idle * { cursor: none !important; }
   body.kiosk #app { height: 100%; display: flex; flex-direction: column; }
   body.kiosk header { margin-bottom: 1.2vh; }
   body.kiosk header .btn, body.kiosk aside, body.kiosk .note { display: none; }
@@ -431,6 +433,15 @@ function tick() {
 
 setInterval(tick, 10000);
 setInterval(() => { if (view === "board" && key) load(); }, 30000);
+// Hide the mouse pointer after 5 s of no movement on the board; any movement brings it back.
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (view === "board") document.body.classList.add("idle"); }, 5000);
+}
+["mousemove", "mousedown", "wheel", "keydown", "touchstart"].forEach((e) => addEventListener(e, wake, { passive: true }));
+wake();
 // Kiosk: reload every 6 hours so a long-running screen picks up page updates.
 if (KIOSK) setTimeout(() => location.reload(), 6 * 3600 * 1000);
 load();
