@@ -229,6 +229,8 @@ function peopleOf(plan) {
 // 3. Then everyone else who isn't on a fixed mix (ME-1) picks, in this order: Bass, EG 1,
 //    EG 2, Acoustic, Strings, others. Own pack if free, else any free pack, else hardwired.
 // 4. Anyone left with no in-ear at all gets a "No in-ear yet" flag.
+// 5. Two people on the same wireless instrument pack (e.g. two acoustics, one AG 1): the WL
+//    keeps it and it comes off the other. No WL among them = left alone, so the clash note shows.
 const HARDWIRED = "Hardwired IEM", SPARE_MIC = "Spare mic", SPARE_PACK = "Spare pack (copy freq)";
 const MD_POS = "Music Director/MD", BASS = "Bass Guitar", EG1 = "EG 1";
 const isWL = (pos) => /^WL \d+$/.test(pos);
@@ -261,6 +263,11 @@ function applyRules(people, plan) {
     if (slot) { slot.taken = true; t.packs.push(slot.pack); }
     else if (isWl && !sparePackUsed) { sparePackUsed = true; t.packs.push(SPARE_PACK); }
     else t.packs.push(HARDWIRED);
+  }
+  for (const id of new Set(people.flatMap((t) => t.wls.map((w) => w.id)))) {
+    const holders = people.filter((t) => t.wls.some((w) => w.id === id));
+    const keeper = holders.filter((t) => t.positions.some(isWL)).sort((a, b) => wlNum(a) - wlNum(b))[0];
+    if (holders.length > 1 && keeper) for (const t of holders) if (t !== keeper) t.wls = t.wls.filter((w) => w.id !== id);
   }
   for (const t of people) {
     t.packs = [...new Set(t.packs)];
