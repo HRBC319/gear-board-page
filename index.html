@@ -365,9 +365,11 @@ function feed() {
   return `<aside><h3>Recent</h3><ul class="feed">${items || `<li>Nothing yet. Confirmations show up here.</li>`}</ul></aside>`;
 }
 
+const nextPlan = (plans) => plans.find((p) => p.people.some((x) => x.status === "C")) || plans[0];
 function boardView() {
   // One service at a time; the server moves on 3 hours after its last service ends.
-  const plan = (data.plans || [])[0];
+  // A service nobody has confirmed for is skipped, so it can't hide the next one that's ready.
+  const plan = nextPlan(data.plans || []);
   const notes = [];
   if (data.access === "edit" && (data.positions || []).every((p) => !p.mic && !p.pack && !p.wireless)) notes.push(`<p class="note">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>`);
   if (!data.pco_connected) notes.push(`<p class="note err">Planning Center isn't connected yet (access token not set).</p>`);
