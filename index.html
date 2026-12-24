@@ -72,6 +72,9 @@
   .pill.wl { box-shadow: inset 0 0 0 1px rgba(183,156,255,.5); }
   .pill.wl small { font-weight: 500; color: rgba(255,255,255,.7); font-size: .85em; }
   .pill.unset { color: rgba(255,255,255,.55); font-weight: 500; padding-left: 3.2cqw; }
+  .pill.unset.warn { color: var(--warn); }
+  .stale-note { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; background: rgba(244,185,66,.14); color: var(--mic); font-size: 15px; font-weight: 600; }
+  body.kiosk .stale-note { font-size: 1.5vw; margin: 0 22vw 1.6vh 0; padding: .8vh 1vw; }
   .pill.clash { box-shadow: inset 0 0 0 .8cqw var(--warn); }
   .tile.waiting img.ph { filter: grayscale(1) brightness(.5); }
   .tile.waiting .gear { opacity: .5; }
@@ -166,16 +169,46 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 async function api(path, opts = {}) {
   const r = await fetch(API + path, { ...opts, headers: { "x-gear-key": key, "content-type": "application/json", ...(opts.headers || {}) } });
-  const body = await r.json().catch(() => ({}));
+  const body = await r.json().catch((e) => { if (r.ok) throw e; return {}; });
   if (!r.ok) { const e = new Error(body.error || `Error ${r.status}`); e.status = r.status; throw e; }
   return body;
 }
 
+// The TV keeps its last good board, so a reload during an outage still has something to show.
+const SAVED = "gearLastBoard";
+let lastOk = 0;
 async function load() {
-  try { data = await api("/board"); lastError = ""; }
-  catch (e) { if (e.status === 401) { key = ""; localStorage.removeItem("gearKey"); } lastError = e.message; }
-  render();
+  try {
+    const d = await api("/board", { signal: AbortSignal.timeout(25000) });
+    if (!Array.isArray(d.plans)) throw new Error("incomplete board"); // a cut-off answer must not replace a good board
+    data = d; lastError = ""; lastOk = Date.now();
+    if (KIOSK) try { localStorage.setItem(SAVED, JSON.stringify({ at: lastOk, data })); } catch { /* storage full or off */ }
+  } catch (e) {
+    // The TV has no keyboard: keep its key and its board, and keep trying. Elsewhere, ask for the key again.
+    if (e.status === 401 && !KIOSK) { key = ""; localStorage.removeItem("gearKey"); }
+    lastError = e.status ? e.message : "Can't reach the board service";
+    if (KIOSK && !data) try {
+      const s = JSON.parse(localStorage.getItem(SAVED));
+      if (s?.data?.plans) { data = s.data; lastOk = s.at; }
+    } catch { /* nothing saved */ }
+  }
+  if (view !== "edit") render(); // never redraw over someone typing in the gear table
 }
+// How old the board is, once that's worth warning about ("" = up to date).
+const STALE_SYNC_MIN = 20, STALE_LOAD_MIN = 3;
+function staleNote() {
+  const now = Date.now(), synced = Date.parse(data?.last_sync || "") || 0;
+  const old = now - synced > STALE_SYNC_MIN * 60000 || now - lastOk > STALE_LOAD_MIN * 60000;
+  if (!old) return "";
+  if (!synced) return "Not updating. Check Planning Center for changes.";
+  const d = new Date(synced), day = (x) => x.toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
+  const time = d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+  return `Not updating since ${day(d) === day(new Date()) ? "" : day(d) + ", "}${time}. Check Planning Center for changes.`;
+}
+function statusHtml() {
+  return `<span class="dot"></span>${lastError ? esc(lastError) : `Planning Center synced ${fmtAgo(data?.last_sync)}`}`;
+}
+const statusBad = () => !!(lastError || (data && staleNote()));
 
 // ---------- formatting ----------
 function fmtAgo(iso) {
@@ -205,18 +238,17 @@ const uniq = (a) => [...new Set(a.filter(Boolean))];
 function peopleOf(plan) {
   const by = new Map();
   for (const p of plan.people) {
+    if (p.status !== "C") continue; // an unanswered position doesn't count, even if they confirmed another
     const k = p.person_id || p.person_name;
-    if (!by.has(k)) by.set(k, { ...p, positions: [], mics: [], packs: [], wls: [], confirmed: false });
+    if (!by.has(k)) by.set(k, { ...p, positions: [], noRow: [], mics: [], packs: [], wls: [] });
     const t = by.get(k);
+    if (p.no_row) { t.noRow.push(p.position_name); continue; } // not in the gear table: shown, but no gear to give
     t.positions.push(p.position_name);
     const w = p.wireless ? { id: p.wireless, for: p.wireless_for || "" } : null;
-    if (p.status === "C") { t.confirmed = true; t.mics.push(p.mic); t.packs.push(p.pack); if (w) t.wls.push(w); }
-    else { t.waitMics = (t.waitMics || []).concat(p.mic); t.waitPacks = (t.waitPacks || []).concat(p.pack); if (w) (t.waitWls = t.waitWls || []).push(w); }
+    t.mics.push(p.mic); t.packs.push(p.pack); if (w) t.wls.push(w);
   }
   return [...by.values()].map((t) => ({
-    ...t, positions: uniq(t.positions),
-    mics: uniq(t.confirmed ? t.mics : t.waitMics || []), packs: uniq(t.confirmed ? t.packs : t.waitPacks || []),
-    wls: uniqWl(t.confirmed ? t.wls : t.waitWls || []),
+    ...t, positions: uniq(t.positions), noRow: uniq(t.noRow), mics: uniq(t.mics), packs: uniq(t.packs), wls: uniqWl(t.wls),
   }));
 }
 
@@ -304,16 +336,16 @@ function tile(t, clashes) {
   const wlPill = (w) => `<span class="pill wl${clashes.has("wl:" + w.id) ? " clash" : ""}">${ICON.wl}${esc(w.id)}${w.for ? ` <small>${esc(wlShort(w.for))}</small>` : ""}</span>`;
   const gear = [...t.mics.map((m) => pill("mic", m)), ...t.wls.map(wlPill), ...t.packs.map((p) => pill("pack", p)),
     ...(t.noIem && (t.mics.length || t.wls.length) ? [`<span class="pill unset">No in-ear yet</span>`] : [])].join("")
-    || `<span class="pill unset">No gear set</span>`;
-  return `<article class="tile${t.confirmed ? "" : " waiting"}">
+    || (t.noRow.length ? "" : `<span class="pill unset">No gear set</span>`);
+  const missing = t.noRow.length ? `<span class="pill unset warn">Not in gear table</span>` : "";
+  return `<article class="tile">
     <div class="ini">${esc(initials(t.person_name))}</div>
     ${photo}
     <div class="shade"></div>
-    ${t.confirmed ? "" : `<div class="badge">Waiting</div>`}
     <div class="meta">
-      <div class="pos">${t.positions.map(esc).join(" · ")}</div>
+      <div class="pos">${[...t.positions, ...t.noRow].map(esc).join(" · ")}</div>
       <div class="name">${esc(t.person_name)}</div>
-      <div class="gear">${gear}</div>
+      <div class="gear">${gear}${missing}</div>
     </div>
   </article>`;
 }
@@ -349,7 +381,7 @@ function headerBar() {
     <div class="brand">Gear Board<small>Mics, wireless &amp; in-ear packs</small></div>
     <div class="spacer"></div>
     <div class="clock" id="clock"></div>
-    <div class="status ${lastError ? "err" : ""}" id="status"><span class="dot"></span>${lastError ? esc(lastError) : `Planning Center synced ${fmtAgo(data?.last_sync)}`}</div>
+    <div class="status ${statusBad() ? "err" : ""}" id="status">${statusHtml()}</div>
     ${edit && view === "board" ? `<button class="btn" id="syncBtn">Sync now</button><button class="btn primary" id="editBtn">Edit gear table</button>` : ""}
     ${!edit && !KIOSK ? `<button class="btn" id="keyBtn">Enter edit key</button>` : ""}
   </header>`;
@@ -358,28 +390,33 @@ function headerBar() {
 function feed() {
   const label = { confirmed: "confirmed", declined: "declined", removed: "was removed from" };
   const items = (data.events || []).map((e) => {
-    const d = e.detail || {}, g = [d.mic, d.wireless, d.pack].filter(Boolean).join(" + ");
+    const d = e.detail || {}; // names only: the tiles are the one place that says who gets what gear
     return `<li><span class="k-${e.kind}">${esc(d.person)}</span> ${label[e.kind] || e.kind} ${esc(d.position)}
-      ${e.dates ? `· ${esc(e.dates)}` : ""}${e.kind === "confirmed" && g ? ` → <b>${esc(g)}</b>` : ""}<time>${fmtAgo(e.at)}</time></li>`;
+      ${e.dates ? `· ${esc(e.dates)}` : ""}<time>${fmtAgo(e.at)}</time></li>`;
   }).join("");
   return `<aside><h3>Recent</h3><ul class="feed">${items || `<li>Nothing yet. Confirmations show up here.</li>`}</ul></aside>`;
 }
 
+// The server drops services 3 hours after they end; do the same here in case the board can't refresh.
+const HOURS_AFTER_SERVICE = 3;
+const livePlans = () => (data.plans || []).filter((p) => !p.effective_end || Date.parse(p.effective_end) + HOURS_AFTER_SERVICE * 3600000 > Date.now());
 const nextPlan = (plans) => plans.find((p) => p.people.some((x) => x.status === "C")) || plans[0];
 function boardView() {
   // One service at a time; the server moves on 3 hours after its last service ends.
   // A service nobody has confirmed for is skipped, so it can't hide the next one that's ready.
-  const plan = nextPlan(data.plans || []);
+  const plan = nextPlan(livePlans());
   const notes = [];
+  const old = staleNote();
+  if (old) notes.push(`<div class="stale-note">${esc(old)}</div>`);
   if (data.access === "edit" && (data.positions || []).every((p) => !p.mic && !p.pack && !p.wireless)) notes.push(`<p class="note">The gear table is empty. Tap <b>Edit gear table</b> to fill it in.</p>`);
   if (!data.pco_connected) notes.push(`<p class="note err">Planning Center isn't connected yet (access token not set).</p>`);
   if (!plan) return headerBar() + notes.join("") + `<div class="empty">No upcoming services yet.</div>` + feed();
   // Only confirmed people get a tile; waiting (not yet answered) and declined are left off.
-  const people = peopleOf(plan).filter((t) => t.confirmed);
-  const md = applyRules(people, plan);
+  const people = peopleOf(plan);
+  const md = applyRules(people.filter((t) => t.positions.length), plan);
   // Same mic or pack handed to two confirmed people = clash.
   const count = {};
-  for (const t of people) if (t.confirmed) {
+  for (const t of people) {
     for (const m of t.mics) count["mic:" + m] = (count["mic:" + m] || 0) + 1;
     for (const p of t.packs) count["pack:" + p] = (count["pack:" + p] || 0) + 1;
     for (const w of t.wls) count["wl:" + w.id] = (count["wl:" + w.id] || 0) + 1;
@@ -394,7 +431,7 @@ function boardView() {
       ${data.access === "edit" && !KIOSK && md.mdMic ? `<label class="mdpick">MD mic (${esc(md.mdMic)}) goes to
         <select id="mdSel" data-plan="${esc(plan.plan_id)}">
           <option value="">Automatic${md.mdAuto ? ` (${esc(md.mdAuto.person_name)})` : " (nobody on Bass or EG 1)"}</option>
-          ${people.map((t) => `<option value="${esc(t.person_id)}"${md.mdHolder === t && plan.md_person_id && String(plan.md_person_id) === String(t.person_id) ? " selected" : ""}>${esc(t.person_name)}</option>`).join("")}
+          ${people.filter((t) => t.positions.length).map((t) => `<option value="${esc(t.person_id)}"${md.mdHolder === t && plan.md_person_id && String(plan.md_person_id) === String(t.person_id) ? " selected" : ""}>${esc(t.person_name)}</option>`).join("")}
         </select></label>` : ""}
     </div>
     ${clashes.size ? `<div class="clash-note">Same gear given to two people: ${[...clashes].map((c) => esc(c.split(":")[1])).join(", ")}. Check the gear table.</div>` : ""}
@@ -452,12 +489,13 @@ function gate(msg) {
 
 function render() {
   if (!key) { lastSig = ""; return gate(lastError ? "That key didn't work." : ""); }
-  if (!data) { $app.innerHTML = headerBar(); return; }
+  if (!data) { $app.innerHTML = headerBar() + (lastError ? `<div class="empty">${esc(lastError)}. Trying again every 30 seconds.</div>` : ""); return; }
   // The board refreshes every 30 s; only rebuild it when something actually changed (no photo flicker).
-  const sig = view + JSON.stringify([nextPlan(data.plans || []), data.positions, data.events?.[0], data.access, lastError]);
+  const shown = nextPlan(livePlans());
+  const sig = view + JSON.stringify([shown, shown && fmtWhen(shown).text, data.positions, data.events?.[0], data.access, lastError, staleNote()]);
   if (view === "board" && sig === lastSig) {
     const st = document.getElementById("status");
-    if (st) st.innerHTML = `<span class="dot"></span>Planning Center synced ${fmtAgo(data.last_sync)}`;
+    if (st) { st.innerHTML = statusHtml(); st.classList.toggle("err", statusBad()); }
     return;
   }
   lastSig = sig;
@@ -475,7 +513,7 @@ function readDraft() {
 function wire() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   on("editBtn", () => { draft = data.positions.map((p) => ({ ...p })); view = "edit"; render(); });
-  on("keyBtn", () => { key = ""; localStorage.removeItem("gearKey"); gate("Enter the edit key."); });
+  on("keyBtn", () => { key = ""; lastSig = ""; localStorage.removeItem("gearKey"); gate("Enter the edit key."); });
   on("syncBtn", async (e) => {
     e.target.disabled = true; e.target.textContent = "Syncing…";
     try { await api("/sync", { method: "POST" }); } catch (err) { alert(err.message); }
@@ -523,8 +561,17 @@ function wake() {
 }
 ["mousemove", "mousedown", "wheel", "keydown", "touchstart"].forEach((e) => addEventListener(e, wake, { passive: true }));
 wake();
-// Kiosk: reload every 6 hours so a long-running screen picks up page updates.
-if (KIOSK) setTimeout(() => location.reload(), 6 * 3600 * 1000);
+// Kiosk: reload every 6 hours so a long-running screen picks up page updates, but only when the
+// page and the board both answer. Otherwise keep what's on screen and try again in 5 minutes.
+async function safeReload() {
+  try {
+    const page = await fetch(location.href, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (!page.ok || !(await page.text()).includes("gear-board")) throw new Error("page not available");
+    await api("/board", { signal: AbortSignal.timeout(25000) });
+    location.reload();
+  } catch { setTimeout(safeReload, 5 * 60 * 1000); }
+}
+if (KIOSK) setTimeout(safeReload, 6 * 3600 * 1000);
 load();
 </script>
 </body>
