@@ -454,7 +454,7 @@ function render() {
   if (!key) { lastSig = ""; return gate(lastError ? "That key didn't work." : ""); }
   if (!data) { $app.innerHTML = headerBar(); return; }
   // The board refreshes every 30 s; only rebuild it when something actually changed (no photo flicker).
-  const sig = view + JSON.stringify([data.plans?.[0], data.positions, data.events?.[0], data.access, lastError]);
+  const sig = view + JSON.stringify([nextPlan(data.plans || []), data.positions, data.events?.[0], data.access, lastError]);
   if (view === "board" && sig === lastSig) {
     const st = document.getElementById("status");
     if (st) st.innerHTML = `<span class="dot"></span>Planning Center synced ${fmtAgo(data.last_sync)}`;
