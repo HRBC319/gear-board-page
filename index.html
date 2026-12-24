@@ -260,6 +260,8 @@ function peopleOf(plan) {
 //    A WL left without one gets the spare pack (copy a frequency), then hardwired.
 // 3. Then everyone else who isn't on a fixed mix (ME-1) picks, in this order: Bass, EG 1,
 //    EG 2, Acoustic, Strings, others. Own pack if free, else any free pack, else hardwired.
+//    A WL who also plays Keys, Piano or Drums keeps their pack if there's one to spare; if someone
+//    else needs it, they use the ME-1 instead (never both).
 // 4. Anyone left with no in-ear at all gets a "No in-ear yet" flag.
 // 5. Two people on the same wireless instrument pack: the WL keeps it. Two acoustics: the WL (else
 //    the first listed) has AG 1 and the other gets AG 2. Packs with no second one come off the
@@ -288,11 +290,18 @@ function applyRules(people, plan) {
   const ORDER = [BASS, EG1, "EG 2", "Acoustic Guitar", "Strings"];
   const rank = (t) => t.positions.some(isWL) ? wlNum(t)
     : 100 + Math.min(...t.positions.map((p) => (ORDER.includes(p) ? ORDER.indexOf(p) : 50)));
-  const takers = people.filter((t) => t.positions.some(isWL) || !fixed(t).length).sort((a, b) => rank(a) - rank(b));
+  // A WL who also plays Keys, Piano or Drums has an ME-1 to fall back on: they keep a pack only while
+  // there's one for everybody else too. When short, the highest-numbered of them moves to the ME-1 first.
+  const onWl = (t) => t.positions.some(isWL);
+  const need = people.filter((t) => !fixed(t).length).length;
+  const both = people.filter((t) => onWl(t) && fixed(t).length).sort((a, b) => rank(a) - rank(b));
+  const keep = new Set(both.slice(0, Math.max(0, pool.length - need)));
+  for (const t of both) t.packs = keep.has(t) ? [] : fixed(t);
+  const takers = people.filter((t) => keep.has(t) || (!both.includes(t) && !fixed(t).length)).sort((a, b) => rank(a) - rank(b));
   let sparePackUsed = false;
   for (const t of takers) {
-    const isWl = t.positions.some(isWL);
-    t.packs = fixed(t);
+    const isWl = onWl(t);
+    t.packs = [];
     const slot = pool.find((s) => !s.taken && t.positions.includes(s.pos)) || pool.find((s) => !s.taken);
     if (slot) { slot.taken = true; t.packs.push(slot.pack); }
     else if (isWl && !sparePackUsed) { sparePackUsed = true; t.packs.push(SPARE_PACK); }
